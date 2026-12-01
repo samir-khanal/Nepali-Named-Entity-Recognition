@@ -125,6 +125,39 @@ class NERDataset(Dataset):
         }
 
 
+
+def get_llrd_optimizer(model, base_lr=2e-5, decay=0.9):
+    """Layer-wise learning rate decay optimizer."""
+    no_decay = ["bias", "LayerNorm.weight"]
+    num_layers = model.config.num_hidden_layers
+    groups = []
+
+    groups.append({
+        "params": [p for n, p in model.named_parameters() if "embeddings" in n and not any(nd in n for nd in no_decay)],
+        "lr": base_lr * (decay ** num_layers), "weight_decay": 0.0,
+    })
+    groups.append({
+        "params": [p for n, p in model.named_parameters() if "embeddings" in n and any(nd in n for nd in no_decay)],
+        "lr": base_lr * (decay ** num_layers), "weight_decay": 0.01,
+    })
+
+    for i in range(num_layers):
+        layer_lr = base_lr * (decay ** (num_layers - i - 1))
+        groups.append({
+            "params": [p for n, p in model.named_parameters() if f"encoder.layer.{i}." in n and not any(nd in n for nd in no_decay)],
+            "lr": layer_lr, "weight_decay": 0.0,
+        })
+        groups.append({
+            "params": [p for n, p in model.named_parameters() if f"encoder.layer.{i}." in n and any(nd in n for nd in no_decay)],
+            "lr": layer_lr, "weight_decay": 0.01,
+        })
+
+    groups.append({
+        "params": [p for n, p in model.named_parameters() if "classifier" in n],
+        "lr": base_lr, "weight_decay": 0.0,
+    })
+    return torch.optim.AdamW(groups)
+
 class NERTrainer:
     """Orchestrates fine-tuning and evaluation for transformer-based token classification."""
 
@@ -324,7 +357,7 @@ class NERTrainer:
 
         return lower_bound, upper_bound, margin_of_error
 
-    def train(self) -> Trainer:
+    def train(self, use_llrd: bool = False) -> Trainer:
         """Execute model fine-tuning with validation monitoring and early stopping."""
         if self.train_dataset is None:
             self.load_data()
@@ -357,9 +390,11 @@ class NERTrainer:
 
         data_collator = DataCollatorForTokenClassification(tokenizer=self.tokenizer)
 
+        optimizer = get_llrd_optimizer(self.model, base_lr=self.learning_rate) if use_llrd else None
         trainer = Trainer(
             model=self.model,
             args=training_args,
+            optimizers=(optimizer, None) if optimizer else (None, None),
             train_dataset=self.train_dataset,
             eval_dataset=self.val_dataset,
             processing_class=self.tokenizer,
