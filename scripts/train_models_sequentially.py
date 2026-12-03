@@ -69,10 +69,10 @@ def save_progress(progress: Dict[str, Any]) -> None:
 def train_single_model(
     model_key: str,
     config: Dict[str, Any],
-    batch_size: int = 64,
+    batch_size: int = 32,
     epochs: int = 10,
     learning_rate: float = 2e-5,
-    max_length: int = 64,
+    max_length: int = 256,
     seed: int = 42,
 ) -> Tuple[Dict[str, Any], bool]:
     """Train and evaluate a single transformer model."""
@@ -84,6 +84,10 @@ def train_single_model(
     start_time = time.time()
     timestamp_start = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+    effective_lr = config.get("learning_rate", learning_rate)
+    effective_warmup = config.get("warmup_steps", 500)
+    effective_fp16 = config.get("fp16", None)
+
     try:
         trainer = NERTrainer(
             model_name=config["name"],
@@ -91,9 +95,11 @@ def train_single_model(
             output_dir=Path("models/baseline") / model_key,
             max_length=max_length,
             batch_size=batch_size,
-            learning_rate=learning_rate,
+            learning_rate=effective_lr,
             num_epochs=epochs,
             seed=seed,
+            warmup_steps=effective_warmup,
+            fp16=effective_fp16,
         )
 
         logger.info("Loading dataset splits...")
@@ -120,7 +126,9 @@ def train_single_model(
                 "batch_size": batch_size,
                 "max_length": max_length,
                 "epochs": epochs,
-                "learning_rate": learning_rate,
+                "learning_rate": effective_lr,
+                "warmup_steps": effective_warmup,
+                "fp16": trainer.fp16,
                 "seed": seed,
             },
             "results": eval_results or {},
@@ -149,11 +157,14 @@ def train_single_model(
 
 
 def save_comparison_results(progress: Dict[str, Any]) -> None:
-    """Save summary of all trained models."""
-    output_file = Path("results/comparison/comparison_results.json")
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(progress["results"], f, indent=2)
+    """Save summary of all trained models to both results/comparison and models/baseline."""
+    for output_file in [
+        Path("results/comparison/comparison_results.json"),
+        Path("models/baseline/comparison_results.json"),
+    ]:
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_file, "w", encoding="utf-8") as f:
+            json.dump(progress["results"], f, indent=2)
 
 
 def main() -> None:
@@ -162,14 +173,14 @@ def main() -> None:
         "--model",
         type=str,
         default=None,
-        choices=["mbert", "xlm-roberta", "distilbert", "all"],
+        choices=list(MODELS.keys()) + ["all"],
         help="Train a specific model or 'all' models.",
     )
     parser.add_argument(
         "--batch_size",
         type=int,
-        default=64,
-        help="Per-device batch size (default: 64).",
+        default=32,
+        help="Per-device batch size (default: 32; effective batch size 128 via grad accum).",
     )
     parser.add_argument(
         "--epochs",
@@ -186,8 +197,8 @@ def main() -> None:
     parser.add_argument(
         "--max_length",
         type=int,
-        default=64,
-        help="Maximum sequence length (default: 64).",
+        default=256,
+        help="Maximum sequence length (default: 256).",
     )
     parser.add_argument(
         "--seed",

@@ -83,10 +83,10 @@ class NERAPIEvaluator:
         else:
             self.model_id = self.model_name
 
-        # OpenRouter pricing per 1K tokens
+        # OpenRouter fallback pricing per 1K tokens (used when usage.cost is unavailable)
         if "llama-3.3-70b" in self.model_id:
-            self.cost_per_1k_input = 0.00012
-            self.cost_per_1k_output = 0.00030
+            self.cost_per_1k_input = 0.00040
+            self.cost_per_1k_output = 0.00040
         elif "qwen-2.5-72b" in self.model_id:
             self.cost_per_1k_input = 0.00035
             self.cost_per_1k_output = 0.00040
@@ -175,7 +175,10 @@ class NERAPIEvaluator:
         prompt += f"Text: {text}\nOutput:"
         return prompt
 
-    def call_api(self, prompt: str) -> Tuple[str, int, int, float, bool]:
+    def _estimate_cost(self, in_tok: int, out_tok: int) -> float:
+        return (in_tok / 1000.0 * self.cost_per_1k_input) + (out_tok / 1000.0 * self.cost_per_1k_output)
+
+    def call_api(self, prompt: str) -> Tuple[str, int, int, float, float, bool]:
         max_retries = 6
         base_sleep = 2.0
 
@@ -192,13 +195,21 @@ class NERAPIEvaluator:
                 in_tok = response.usage.prompt_tokens if response.usage else len(prompt.split()) * 2
                 out_tok = response.usage.completion_tokens if response.usage else len(output.split()) * 2
 
+                # Prefer OpenRouter's billed usage.cost if returned; otherwise use token rates
+                billed_cost = None
+                if response.usage is not None:
+                    billed_cost = getattr(response.usage, "cost", None)
+                    if billed_cost is None and hasattr(response.usage, "model_extra") and response.usage.model_extra:
+                        billed_cost = response.usage.model_extra.get("cost")
+                call_cost = float(billed_cost) if billed_cost is not None else self._estimate_cost(in_tok, out_tok)
+
                 elapsed = time.time() - start_time
                 self.total_tokens_input += in_tok
                 self.total_tokens_output += out_tok
                 self.total_time += elapsed
-                self.total_cost += (in_tok / 1000 * self.cost_per_1k_input) + (out_tok / 1000 * self.cost_per_1k_output)
+                self.total_cost += call_cost
 
-                return output, in_tok, out_tok, elapsed, True
+                return output, in_tok, out_tok, elapsed, call_cost, True
 
             except Exception as e:
                 elapsed = time.time() - start_time
@@ -212,7 +223,7 @@ class NERAPIEvaluator:
                     continue
 
                 print(f"❌ API Error (final attempt failed): {e}")
-                return "[]", 0, 0, elapsed, False
+                return "[]", 0, 0, elapsed, 0.0, False
 
     def clean_raw_for_json(self, s: str) -> str:
         if not s:
@@ -262,12 +273,17 @@ class NERAPIEvaluator:
         }
         return mapping.get(tag, tag)
 
-    def entities_to_bio(self, tokens: List[str], pred_entities: List[Dict], schema: Dict[str, Optional[str]]) -> List[str]:
+    def entities_to_bio(
+        self, tokens: List[str], pred_entities: List[Dict], schema: Dict[str, Optional[str]]
+    ) -> Tuple[List[str], Dict[str, int]]:
         pred_labels = ["O"] * len(tokens)
         used = [False] * len(tokens)
+        ungrounded_by_type: Dict[str, int] = defaultdict(int)
 
         norm = []
         for e in pred_entities:
+            if not isinstance(e, dict):
+                continue
             text = str(e.get("text", "")).strip()
             typ = self.normalize_tag(str(e.get("type", "")))
             if not text or not typ:
@@ -292,6 +308,7 @@ class NERAPIEvaluator:
 
         for ent_toks, ds_type in norm:
             n = len(ent_toks)
+            matched = False
             for start in all_matches(ent_toks):
                 if any(used[start:start + n]):
                     continue
@@ -300,9 +317,12 @@ class NERAPIEvaluator:
                     pred_labels[j] = f"I-{ds_type}"
                 for j in range(start, start + n):
                     used[j] = True
+                matched = True
                 break
+            if not matched:
+                ungrounded_by_type[ds_type] += 1
 
-        return pred_labels
+        return pred_labels, dict(ungrounded_by_type)
 
     def detect_schema(self, train_sents: List[Tuple[List[str], List[str]]]) -> Dict[str, str]:
         tags = set()
@@ -338,25 +358,84 @@ class NERAPIEvaluator:
                 return p
         raise FileNotFoundError(f"Train file not found. Tried: {candidates}")
 
-    def compute_bootstrap_ci(self, y_true, y_pred, n_iterations: int = 500) -> Tuple[float, float, float]:
-        """Calculates 95% Confidence Interval via 500-iteration bootstrapping."""
-        metric = evaluate.load("seqeval")
-        bootstrapped_f1s = []
-        n_samples = len(y_true)
-        indices = np.arange(n_samples)
+    def compute_strict_metrics(
+        self,
+        y_true: List[List[str]],
+        y_pred: List[List[str]],
+        ungrounded_list: List[Dict[str, int]],
+    ) -> Tuple[float, float, float, Dict[str, Dict[str, float]], np.ndarray, np.ndarray, np.ndarray]:
+        """Compute strict entity-level P/R/F1 counting ungrounded predictions as False Positives."""
+        from seqeval.metrics.sequence_labeling import get_entities
 
+        tp_arr, fp_arr, fn_arr = [], [], []
+        type_tp: Dict[str, int] = defaultdict(int)
+        type_fp: Dict[str, int] = defaultdict(int)
+        type_fn: Dict[str, int] = defaultdict(int)
+        type_sup: Dict[str, int] = defaultdict(int)
+
+        for gold_seq, pred_seq, ungr_dict in zip(y_true, y_pred, ungrounded_list):
+            gold_e = set(get_entities(gold_seq))
+            pred_e = set(get_entities(pred_seq))
+            ungr_total = sum(ungr_dict.values())
+
+            tp_arr.append(len(gold_e & pred_e))
+            fp_arr.append(len(pred_e - gold_e) + ungr_total)
+            fn_arr.append(len(gold_e - pred_e))
+
+            for t, _, _ in gold_e:
+                type_sup[t] += 1
+            for t, _, _ in (gold_e & pred_e):
+                type_tp[t] += 1
+            for t, _, _ in (pred_e - gold_e):
+                type_fp[t] += 1
+            for t, _, _ in (gold_e - pred_e):
+                type_fn[t] += 1
+            for t, cnt in ungr_dict.items():
+                type_fp[t] += cnt
+
+        tp_np = np.array(tp_arr, dtype=np.int64)
+        fp_np = np.array(fp_arr, dtype=np.int64)
+        fn_np = np.array(fn_arr, dtype=np.int64)
+
+        tot_tp, tot_fp, tot_fn = int(tp_np.sum()), int(fp_np.sum()), int(fn_np.sum())
+        precision = tot_tp / (tot_tp + tot_fp) if (tot_tp + tot_fp) > 0 else 0.0
+        recall = tot_tp / (tot_tp + tot_fn) if (tot_tp + tot_fn) > 0 else 0.0
+        f1 = (2 * tot_tp) / (2 * tot_tp + tot_fp + tot_fn) if (2 * tot_tp + tot_fp + tot_fn) > 0 else 0.0
+
+        per_entity: Dict[str, Dict[str, float]] = {}
+        for entity in ["Person", "Location", "Organization", "Date", "Event"]:
+            etp, efp, efn = type_tp[entity], type_fp[entity], type_fn[entity]
+            ep = etp / (etp + efp) if (etp + efp) > 0 else 0.0
+            er = etp / (etp + efn) if (etp + efn) > 0 else 0.0
+            ef1 = (2 * etp) / (2 * etp + efp + efn) if (2 * etp + efp + efn) > 0 else 0.0
+            per_entity[entity] = {
+                "precision": float(ep),
+                "recall": float(er),
+                "f1": float(ef1),
+                "support": int(type_sup[entity]),
+            }
+
+        return precision, recall, f1, per_entity, tp_np, fp_np, fn_np
+
+    def compute_bootstrap_ci(
+        self,
+        tp_np: np.ndarray,
+        fp_np: np.ndarray,
+        fn_np: np.ndarray,
+        n_iterations: int = 500,
+    ) -> Tuple[float, float, float]:
+        """Calculates 95% Confidence Interval via 500-iteration sentence-level bootstrapping."""
+        n_samples = len(tp_np)
         print(f"  Calculating 95% Bootstrap CI ({n_iterations} iterations)...")
-        for _ in range(n_iterations):
-            batch_indices = np.random.choice(indices, size=n_samples, replace=True)
-            sample_true = [y_true[i] for i in batch_indices]
-            sample_pred = [y_pred[i] for i in batch_indices]
-
-            res = metric.compute(predictions=sample_pred, references=sample_true)
-            bootstrapped_f1s.append(res.get("overall_f1", 0.0))
-
+        indices = np.random.randint(0, n_samples, size=(n_iterations, n_samples))
+        b_tp = tp_np[indices].sum(axis=1)
+        b_fp = fp_np[indices].sum(axis=1)
+        b_fn = fn_np[indices].sum(axis=1)
+        denom = 2 * b_tp + b_fp + b_fn
+        bootstrapped_f1s = np.where(denom > 0, (2 * b_tp) / denom, 0.0)
         bootstrapped_f1s.sort()
-        low = bootstrapped_f1s[int(0.025 * n_iterations)]
-        high = bootstrapped_f1s[int(0.975 * n_iterations)]
+        low = float(bootstrapped_f1s[int(0.025 * n_iterations)])
+        high = float(bootstrapped_f1s[int(0.975 * n_iterations)])
         margin = (high - low) / 2
         return low, high, margin
 
@@ -406,7 +485,7 @@ class NERAPIEvaluator:
                         pass
             print(f"✅ Found {len(completed_records)} already completed sentences. Resuming from sample {len(completed_records)+1}...")
 
-        y_true, y_pred = [], []
+        y_true, y_pred, ungrounded_list = [], [], []
         parse_fail = 0
         api_fail = 0
 
@@ -419,15 +498,23 @@ class NERAPIEvaluator:
                     rec = completed_records[i]
                     y_true.append(rec["gold"])
                     y_pred.append(rec["pred"])
-                    self.total_tokens_input += rec.get("in_tok", 0)
-                    self.total_tokens_output += rec.get("out_tok", 0)
+                    _, ungr_by_type = self.entities_to_bio(
+                        rec.get("tokens", toks), rec.get("parsed", []), schema
+                    )
+                    ungrounded_list.append(ungr_by_type)
+                    rec_in = rec.get("in_tok", 0)
+                    rec_out = rec.get("out_tok", 0)
+                    self.total_tokens_input += rec_in
+                    self.total_tokens_output += rec_out
                     self.total_time += rec.get("latency_s", 0.0)
+                    rec_cost = rec.get("cost_usd")
+                    self.total_cost += float(rec_cost) if rec_cost is not None else self._estimate_cost(rec_in, rec_out)
                     continue
 
                 text = " ".join(toks)
                 prompt = self.create_prompt(text, examples)
 
-                raw, in_tok, out_tok, elapsed, ok = self.call_api(prompt)
+                raw, in_tok, out_tok, elapsed, call_cost, ok = self.call_api(prompt)
                 if not ok:
                     api_fail += 1
 
@@ -437,9 +524,10 @@ class NERAPIEvaluator:
                 if cleaned not in ("", "[]") and pred_entities == []:
                     parse_fail += 1
 
-                pred_labs = self.entities_to_bio(toks, pred_entities, schema)
+                pred_labs, ungr_by_type = self.entities_to_bio(toks, pred_entities, schema)
                 y_true.append(gold_labs)
                 y_pred.append(pred_labs)
+                ungrounded_list.append(ungr_by_type)
 
                 record = {
                     "idx": i,
@@ -449,9 +537,11 @@ class NERAPIEvaluator:
                     "pred": pred_labs,
                     "raw": raw,
                     "parsed": pred_entities,
+                    "ungrounded_by_type": ungr_by_type,
                     "latency_s": elapsed,
                     "in_tok": in_tok,
                     "out_tok": out_tok,
+                    "cost_usd": round(call_cost, 8),
                 }
                 logf.write(json.dumps(record, ensure_ascii=False) + "\n")
                 logf.flush()
@@ -462,14 +552,13 @@ class NERAPIEvaluator:
                 if self.delay > 0:
                     time.sleep(self.delay)
 
-        # Final Metrics Computation
-        metric = evaluate.load("seqeval")
-        results = metric.compute(predictions=y_pred, references=y_true)
-        precision = results.get("overall_precision", 0.0)
-        recall = results.get("overall_recall", 0.0)
-        f1 = results.get("overall_f1", 0.0)
+        # Final Metrics Computation (counting ungrounded predictions as False Positives)
+        precision, recall, f1, per_entity, tp_np, fp_np, fn_np = self.compute_strict_metrics(
+            y_true, y_pred, ungrounded_list
+        )
+        total_ungrounded = sum(sum(u.values()) for u in ungrounded_list)
 
-        f1_low, f1_high, f1_margin = self.compute_bootstrap_ci(y_true, y_pred, n_iterations=500)
+        f1_low, f1_high, f1_margin = self.compute_bootstrap_ci(tp_np, fp_np, fn_np, n_iterations=500)
 
         print("\n" + "=" * 65)
         print(f"EVALUATION RESULTS FOR {self.model_name} ({self.num_shots}-shot)")
@@ -477,6 +566,7 @@ class NERAPIEvaluator:
         print(f"   95% CI:      [{f1_low*100:.2f}%, {f1_high*100:.2f}%]")
         print(f"   Precision:   {precision*100:.2f}%")
         print(f"   Recall:      {recall*100:.2f}%")
+        print(f"   Ungrounded:  {total_ungrounded} (counted as FP)")
         print(f"   Total Time:  {self.total_time/60:.2f} minutes (Avg: {self.total_time/len(test_sents):.2f}s/sent)")
         print(f"   Total Cost:  ${self.total_cost:.4f}")
         print(f"   Parse Fails: {parse_fail}/{len(test_sents)} ({parse_fail/len(test_sents)*100:.1f}%)")
@@ -484,18 +574,10 @@ class NERAPIEvaluator:
         print("=" * 65)
 
         # Per-Entity Breakdown
-        per_entity = {}
         print("\n  Per-Entity Breakdown:")
         for entity in ["Person", "Location", "Organization", "Date", "Event"]:
-            if entity in results:
-                e = results[entity]
-                per_entity[entity] = {
-                    "precision": float(e["precision"]),
-                    "recall": float(e["recall"]),
-                    "f1": float(e["f1"]),
-                    "support": int(e["number"]),
-                }
-                print(f"    {entity:<15} P: {float(e['precision'])*100:5.2f}%  R: {float(e['recall'])*100:5.2f}%  F1: {float(e['f1'])*100:5.2f}%  Support: {int(e['number'])}")
+            e = per_entity[entity]
+            print(f"    {entity:<15} P: {e['precision']*100:5.2f}%  R: {e['recall']*100:5.2f}%  F1: {e['f1']*100:5.2f}%  Support: {e['support']}")
 
         summary = {
             "model": self.model_name,

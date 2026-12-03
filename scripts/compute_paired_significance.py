@@ -60,8 +60,17 @@ COMPARISONS: List[Tuple[str, str]] = [
 ]
 
 
+TAG_NORMALIZATION: Dict[str, str] = {
+    "PER": "Person", "PERSON": "Person", "PRO": "Person",
+    "LOC": "Location", "LOCATION": "Location",
+    "ORG": "Organization", "ORGANIZATION": "Organization",
+    "DAT": "Date", "DATE": "Date",
+    "EVENT": "Event", "EVT": "Event",
+}
+
+
 def load_sentence_counts(file_path: Path) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Extract per-sentence strict span TP, FP, and FN counts."""
+    """Extract per-sentence strict span TP, FP (including ungrounded), and FN counts."""
     tp_list, fp_list, fn_list = [], [], []
     with open(file_path, "r", encoding="utf-8") as f:
         for line in f:
@@ -70,14 +79,38 @@ def load_sentence_counts(file_path: Path) -> Tuple[np.ndarray, np.ndarray, np.nd
                 continue
             gold_ents = set(get_entities(record["gold"]))
             pred_ents = set(get_entities(record["pred"]))
+
+            in_schema_parsed = 0
+            for ent in record.get("parsed", []):
+                if not isinstance(ent, dict):
+                    continue
+                txt = str(ent.get("text", "")).strip()
+                typ = str(ent.get("type", "")).upper().strip()
+                if txt and typ in TAG_NORMALIZATION:
+                    in_schema_parsed += 1
+            ungrounded_fp = max(0, in_schema_parsed - len(pred_ents))
+
             tp_list.append(len(gold_ents & pred_ents))
-            fp_list.append(len(pred_ents - gold_ents))
+            fp_list.append(len(pred_ents - gold_ents) + ungrounded_fp)
             fn_list.append(len(gold_ents - pred_ents))
     return np.array(tp_list), np.array(fp_list), np.array(fn_list)
 
 
+def holm_bonferroni_adjust(p_values: List[float]) -> List[float]:
+    """Compute Holm-Bonferroni step-down adjusted p-values for multiple testing."""
+    m = len(p_values)
+    indexed = sorted(enumerate(p_values), key=lambda x: x[1])
+    adjusted = [0.0] * m
+    running_max = 0.0
+    for rank, (orig_idx, p) in enumerate(indexed):
+        adj = min(1.0, p * (m - rank))
+        running_max = max(running_max, adj)
+        adjusted[orig_idx] = running_max
+    return adjusted
+
+
 def main(n_iterations: int = 10000, seed: int = 42) -> None:
-    """Execute paired bootstrap significance tests across model pairs."""
+    """Execute paired bootstrap significance tests with Holm-Bonferroni correction."""
     counts = {
         name: load_sentence_counts(Path(path))
         for name, path in EVAL_FILES.items()
@@ -98,12 +131,22 @@ def main(n_iterations: int = 10000, seed: int = 42) -> None:
         boot_f1[name] = 2 * b_tp / (2 * b_tp + b_fp + b_fn) * 100
 
     results = []
+    raw_p_two_sided: List[float] = []
     for model_a, model_b in COMPARISONS:
         diff = boot_f1[model_a] - boot_f1[model_b]
         point_diff = point_f1[model_a] - point_f1[model_b]
         ci_low, ci_high = np.percentile(diff, [2.5, 97.5])
-        p_one_sided = float(np.mean(diff <= 0)) if point_diff >= 0 else float(np.mean(diff >= 0))
-        p_two_sided = float(2 * min(np.mean(diff <= 0), np.mean(diff >= 0)))
+
+        # Null-centered paired bootstrap p-value (Berg-Kirkpatrick et al., 2012)
+        # with +1/(B+1) finite-sample correction (Phipson & Smyth, 2010)
+        centered_diff = diff - point_diff
+        p_one_sided = float(
+            (np.sum(centered_diff >= abs(point_diff)) + 1) / (n_iterations + 1)
+        )
+        p_two_sided = float(
+            (np.sum(np.abs(centered_diff) >= abs(point_diff)) + 1) / (n_iterations + 1)
+        )
+        raw_p_two_sided.append(p_two_sided)
 
         results.append({
             "model_a": model_a,
@@ -119,16 +162,25 @@ def main(n_iterations: int = 10000, seed: int = 42) -> None:
             "seed": seed,
         })
 
+    # Apply Holm-Bonferroni correction across all m pairwise comparisons
+    holm_p_values = holm_bonferroni_adjust(raw_p_two_sided)
+    for r, p_holm in zip(results, holm_p_values):
+        r["p_value_holm"] = round(p_holm, 6)
+        r["significant_holm_05"] = bool(p_holm < 0.05)
+
     out_path = Path("results/comparison/paired_significance_tests.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
     print(f"Saved paired bootstrap significance results to {out_path}")
+    print(f"Applied Holm-Bonferroni correction across m={len(results)} comparisons (alpha=0.05):")
     for r in results:
+        sig = "SIG" if r["significant_holm_05"] else "n.s."
         print(
             f"{r['model_a']:25} vs {r['model_b']:25} | "
-            f"dF1={r['delta_f1_pct']:+6.2f}% | CI={r['paired_95_ci_pct']} | p(2-sided)={r['p_value_two_sided']:.4f}"
+            f"dF1={r['delta_f1_pct']:+6.2f}% | CI={str(r['paired_95_ci_pct']):16} | "
+            f"p_raw={r['p_value_two_sided']:.4f} | p_holm={r['p_value_holm']:.4f} [{sig}]"
         )
 
 

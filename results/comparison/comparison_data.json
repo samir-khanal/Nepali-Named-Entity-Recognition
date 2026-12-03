@@ -179,7 +179,7 @@
     "CI Margin": "\u00b12.14",
     "Training Time": "\u2014",
     "Inference (ms)": "5450 ms",
-    "Cost ($)": "$0.080"
+    "Cost ($)": "$0.082"
   },
   {
     "Model": "Llama 3.1 8B Instruct",
@@ -192,6 +192,6 @@
     "CI Margin": "\u00b11.66",
     "Training Time": "\u2014",
     "Inference (ms)": "3180 ms",
-    "Cost ($)": "$0.025"
+    "Cost ($)": "$0.023"
   }
 ]

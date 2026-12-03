@@ -11,6 +11,7 @@ import gc
 import json
 import logging
 from pathlib import Path
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import evaluate
@@ -44,7 +45,7 @@ class NERDataset(Dataset):
         data_path: Path,
         tokenizer: Any,
         label2id: Dict[str, int],
-        max_length: int = 64,
+        max_length: int = 256,
     ) -> None:
         """Initialize the NER dataset.
 
@@ -52,7 +53,7 @@ class NERDataset(Dataset):
             data_path: Path to the CoNLL BIO file.
             tokenizer: HuggingFace fast tokenizer.
             label2id: Mapping from entity string label to integer ID.
-            max_length: Maximum sequence length for truncation and padding.
+            max_length: Maximum sequence length for truncation (dynamic padding applied per batch).
         """
         self.tokenizer = tokenizer
         self.label2id = label2id
@@ -92,7 +93,7 @@ class NERDataset(Dataset):
     def __len__(self) -> int:
         return len(self.sentences)
 
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
+    def __getitem__(self, idx: int) -> Dict[str, List[int]]:
         tokens = self.sentences[idx]
         labels = self.labels[idx]
 
@@ -100,12 +101,10 @@ class NERDataset(Dataset):
             tokens,
             is_split_into_words=True,
             max_length=self.max_length,
-            padding="max_length",
             truncation=True,
-            return_tensors="pt",
         )
 
-        word_ids = encoding.word_ids(batch_index=0)
+        word_ids = encoding.word_ids()
         label_ids: List[int] = []
         previous_word_idx = None
 
@@ -119,9 +118,9 @@ class NERDataset(Dataset):
             previous_word_idx = word_idx
 
         return {
-            "input_ids": encoding["input_ids"].squeeze(0),
-            "attention_mask": encoding["attention_mask"].squeeze(0),
-            "labels": torch.tensor(label_ids, dtype=torch.long),
+            "input_ids": encoding["input_ids"],
+            "attention_mask": encoding["attention_mask"],
+            "labels": label_ids,
         }
 
 
@@ -133,11 +132,13 @@ class NERTrainer:
         model_name: str = "bert-base-multilingual-cased",
         data_dir: Path = Path("data/raw"),
         output_dir: Path = Path("models/baseline"),
-        max_length: int = 64,
-        batch_size: int = 64,
+        max_length: int = 256,
+        batch_size: int = 32,
         learning_rate: float = 2e-5,
         num_epochs: int = 10,
         seed: int = 42,
+        warmup_steps: int = 500,
+        fp16: Optional[bool] = None,
     ) -> None:
         """Configure the training pipeline.
 
@@ -150,6 +151,8 @@ class NERTrainer:
             learning_rate: AdamW initial learning rate.
             num_epochs: Maximum training epochs.
             seed: Random seed for deterministic reproducibility.
+            warmup_steps: Linear learning rate warmup steps.
+            fp16: Whether to use FP16 mixed precision (defaults to CUDA availability).
         """
         self.model_name = model_name
         self.data_dir = Path(data_dir)
@@ -159,6 +162,8 @@ class NERTrainer:
         self.learning_rate = learning_rate
         self.num_epochs = num_epochs
         self.seed = seed
+        self.warmup_steps = warmup_steps
+        self.fp16 = torch.cuda.is_available() if fp16 is None else fp16
 
         set_seed(seed)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -333,6 +338,7 @@ class NERTrainer:
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
+        grad_accum = max(1, 128 // self.batch_size)
         training_args = TrainingArguments(
             output_dir=str(self.output_dir),
             num_train_epochs=self.num_epochs,
@@ -340,7 +346,7 @@ class NERTrainer:
             per_device_eval_batch_size=self.batch_size,
             learning_rate=self.learning_rate,
             weight_decay=0.01,
-            warmup_steps=500,
+            warmup_steps=self.warmup_steps,
             logging_steps=50,
             eval_strategy="epoch",
             save_strategy="epoch",
@@ -350,9 +356,9 @@ class NERTrainer:
             greater_is_better=True,
             report_to="none",
             seed=self.seed,
-            fp16=torch.cuda.is_available(),
+            fp16=self.fp16,
             dataloader_num_workers=0,
-            gradient_accumulation_steps=2,
+            gradient_accumulation_steps=grad_accum,
         )
 
         data_collator = DataCollatorForTokenClassification(tokenizer=self.tokenizer)
@@ -382,34 +388,85 @@ class NERTrainer:
         return trainer
 
     def evaluate(self, trainer: Optional[Trainer] = None) -> Optional[Dict[str, Any]]:
-        """Evaluate best checkpoint on the held-out test split."""
+        """Evaluate best checkpoint on the full untruncated held-out test split."""
         if trainer is None:
             final_path = self.output_dir / "final_model"
             self.model = AutoModelForTokenClassification.from_pretrained(str(final_path))
             self.model.to(self.device)
-            trainer = Trainer(model=self.model, compute_metrics=self.compute_metrics)
+            data_collator = DataCollatorForTokenClassification(tokenizer=self.tokenizer)
+            trainer = Trainer(
+                model=self.model,
+                args=TrainingArguments(
+                    output_dir=str(self.output_dir),
+                    per_device_eval_batch_size=self.batch_size,
+                    report_to="none",
+                ),
+                processing_class=self.tokenizer,
+                data_collator=data_collator,
+                compute_metrics=self.compute_metrics,
+            )
 
         if self.test_dataset is None:
             logger.warning("No test dataset available for evaluation.")
             return None
 
+        t0 = time.perf_counter()
         output = trainer.predict(self.test_dataset)
+        eval_elapsed_s = time.perf_counter() - t0
+        avg_latency_ms = (eval_elapsed_s / max(1, len(self.test_dataset))) * 1000.0
         predictions = np.argmax(output.predictions, axis=2)
         labels = output.label_ids
 
+        # Score against the FULL untruncated gold labels so truncated tail entities
+        # are counted as False Negatives rather than silently dropped.
         true_labels: List[List[str]] = []
         true_predictions: List[List[str]] = []
+        truncated_sentences = 0
 
-        for prediction, label in zip(predictions, labels):
-            t_lbl, t_prd = [], []
-            for pred_id, label_id in zip(prediction, label):
-                if label_id != -100:
-                    t_lbl.append(self.id2label[label_id])
-                    t_prd.append(self.id2label[pred_id])
-            true_labels.append(t_lbl)
-            true_predictions.append(t_prd)
+        for idx, (prediction, label) in enumerate(zip(predictions, labels)):
+            gold_words = list(self.test_dataset.labels[idx])
+            pred_words = [
+                self.id2label[pred_id]
+                for pred_id, label_id in zip(prediction, label)
+                if label_id != -100
+            ]
+            if len(pred_words) < len(gold_words):
+                truncated_sentences += 1
+                pred_words.extend(["O"] * (len(gold_words) - len(pred_words)))
+            elif len(pred_words) > len(gold_words):
+                pred_words = pred_words[: len(gold_words)]
 
-        results = self.compute_metrics((output.predictions, labels))
+            true_labels.append(gold_words)
+            true_predictions.append(pred_words)
+
+        metric = evaluate.load("seqeval")
+        seqeval_res = metric.compute(predictions=true_predictions, references=true_labels)
+
+        per_entity = {}
+        total_gold_entities = 0
+        for short in ["Person", "Location", "Organization", "Date", "Event"]:
+            if short in seqeval_res:
+                support = int(seqeval_res[short]["number"])
+                total_gold_entities += support
+                per_entity[short] = {
+                    "precision": float(seqeval_res[short]["precision"]),
+                    "recall": float(seqeval_res[short]["recall"]),
+                    "f1": float(seqeval_res[short]["f1"]),
+                    "support": support,
+                }
+
+        results: Dict[str, Any] = {
+            "precision": float(seqeval_res["overall_precision"]),
+            "recall": float(seqeval_res["overall_recall"]),
+            "f1": float(seqeval_res["overall_f1"]),
+            "accuracy": float(seqeval_res["overall_accuracy"]),
+            "per_entity": per_entity,
+            "total_gold_entities": total_gold_entities,
+            "truncated_sentences": truncated_sentences,
+            "max_length": self.max_length,
+            "avg_latency_ms": round(float(avg_latency_ms), 3),
+        }
+
         low, high, margin = self._compute_bootstrap_f1(true_labels, true_predictions)
 
         results["f1_ci_low"] = float(low)
@@ -417,16 +474,29 @@ class NERTrainer:
         results["f1_margin"] = float(margin)
 
         logger.info(
-            "Evaluation on Test Set - F1: %.4f ± %.4f (95%% CI: [%.4f, %.4f])",
+            "Evaluation on Full Test Set (%d gold entities, %d truncated sents) - "
+            "F1: %.4f ± %.4f (95%% CI: [%.4f, %.4f])",
+            total_gold_entities,
+            truncated_sentences,
             results["f1"],
             margin,
             low,
             high,
         )
 
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         results_file = self.output_dir / "test_results.json"
         with open(results_file, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2)
+
+        # Save per-sentence prediction log for paired bootstrap significance testing
+        preds_file = self.output_dir / "test_predictions.jsonl"
+        with open(preds_file, "w", encoding="utf-8") as f:
+            for idx, (toks, g_labs, p_labs) in enumerate(
+                zip(self.test_dataset.sentences, true_labels, true_predictions), start=1
+            ):
+                rec = {"idx": idx, "tokens": toks, "gold": g_labs, "pred": p_labs}
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
         return results
 
@@ -454,14 +524,14 @@ def main() -> None:
     parser.add_argument(
         "--max_length",
         type=int,
-        default=64,
-        help="Maximum sequence token length.",
+        default=256,
+        help="Maximum sequence token length (default: 256).",
     )
     parser.add_argument(
         "--batch_size",
         type=int,
-        default=64,
-        help="Training and evaluation batch size.",
+        default=32,
+        help="Training and evaluation batch size (default: 32; effective batch size 128 via grad accum).",
     )
     parser.add_argument(
         "--learning_rate",
