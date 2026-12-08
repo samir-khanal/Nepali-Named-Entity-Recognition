@@ -5,9 +5,6 @@ across evaluated tokenizers on the EverestNER held-out test split.
 """
 
 import os
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-
 from pathlib import Path
 from transformers import AutoTokenizer
 import tiktoken

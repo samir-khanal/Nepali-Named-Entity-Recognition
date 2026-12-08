@@ -13,7 +13,12 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, Optional
 
-from transformers import AutoModelForTokenClassification, Trainer, TrainingArguments
+from transformers import (
+    AutoModelForTokenClassification,
+    DataCollatorForTokenClassification,
+    Trainer,
+    TrainingArguments,
+)
 
 sys.path.append(str(Path(__file__).parent.parent))
 from src.baseline_trainer import NERTrainer
@@ -34,14 +39,15 @@ MODEL_REGISTRY: Dict[str, str] = {
 
 
 def evaluate_model(
-    model_dir: Path, model_key: str, batch_size: int = 64
+    model_dir: Path, model_key: str, batch_size: int = 32, max_length: int = 256
 ) -> Optional[Dict[str, Any]]:
-    """Evaluate a saved model checkpoint on the test split.
+    """Evaluate a saved model checkpoint on the full untruncated test split.
 
     Args:
         model_dir: Path to directory containing checkpoint.
         model_key: Identifier key in MODEL_REGISTRY.
         batch_size: Evaluation batch size.
+        max_length: Maximum subword sequence length (default: 256).
 
     Returns:
         Dictionary of evaluation results or None if failed.
@@ -61,7 +67,7 @@ def evaluate_model(
             model_name=model_name,
             data_dir=Path("data/raw"),
             output_dir=model_dir,
-            max_length=64,
+            max_length=max_length,
             batch_size=batch_size,
             seed=42,
         )
@@ -74,6 +80,7 @@ def evaluate_model(
         model = AutoModelForTokenClassification.from_pretrained(str(final_model_dir))
         model.to(trainer_helper.device)
 
+        data_collator = DataCollatorForTokenClassification(tokenizer=trainer_helper.tokenizer)
         eval_trainer = Trainer(
             model=model,
             args=TrainingArguments(
@@ -81,6 +88,8 @@ def evaluate_model(
                 per_device_eval_batch_size=batch_size,
                 report_to="none",
             ),
+            processing_class=trainer_helper.tokenizer,
+            data_collator=data_collator,
             compute_metrics=trainer_helper.compute_metrics,
         )
 
@@ -103,8 +112,14 @@ def main() -> None:
     parser.add_argument(
         "--batch_size",
         type=int,
-        default=64,
-        help="Evaluation batch size per device (default: 64).",
+        default=32,
+        help="Evaluation batch size per device (default: 32).",
+    )
+    parser.add_argument(
+        "--max_length",
+        type=int,
+        default=256,
+        help="Maximum subword sequence length (default: 256).",
     )
     parser.add_argument(
         "--seed",
@@ -126,8 +141,8 @@ def main() -> None:
     for key in MODEL_REGISTRY:
         model_dir = base_dir / key
         if (model_dir / "final_model").exists():
-            logger.info("Evaluating checkpoint: %s (batch_size=%d)", key, args.batch_size)
-            res = evaluate_model(model_dir, key, batch_size=args.batch_size)
+            logger.info("Evaluating checkpoint: %s (batch_size=%d, max_length=%d)", key, args.batch_size, args.max_length)
+            res = evaluate_model(model_dir, key, batch_size=args.batch_size, max_length=args.max_length)
             if res:
                 results_summary[key] = res
         else:

@@ -2,337 +2,379 @@
   {
     "model_a": "Llama 3.3 70B (5-shot)",
     "model_b": "Llama 3.3 70B (0-shot)",
-    "f1_a_pct": 70.78,
-    "f1_b_pct": 67.53,
-    "delta_f1_pct": 3.25,
+    "f1_a_pct": 69.01,
+    "f1_b_pct": 65.87,
+    "delta_f1_pct": 3.14,
     "paired_95_ci_pct": [
-      1.98,
-      4.55
+      1.88,
+      4.43
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Qwen 2.5 72B (5-shot)",
     "model_b": "Qwen 2.5 72B (0-shot)",
-    "f1_a_pct": 63.26,
-    "f1_b_pct": 57.38,
-    "delta_f1_pct": 5.88,
+    "f1_a_pct": 62.27,
+    "f1_b_pct": 56.35,
+    "delta_f1_pct": 5.92,
     "paired_95_ci_pct": [
-      4.67,
-      7.1
+      4.72,
+      7.14
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "GPT-4o-mini (5-shot)",
     "model_b": "GPT-4o-mini (0-shot)",
-    "f1_a_pct": 58.58,
-    "f1_b_pct": 53.85,
-    "delta_f1_pct": 4.74,
+    "f1_a_pct": 58.15,
+    "f1_b_pct": 53.38,
+    "delta_f1_pct": 4.77,
     "paired_95_ci_pct": [
-      2.62,
-      6.77
+      2.65,
+      6.8
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.1 8B (5-shot)",
     "model_b": "Llama 3.1 8B (0-shot)",
-    "f1_a_pct": 52.97,
-    "f1_b_pct": 35.98,
-    "delta_f1_pct": 16.99,
+    "f1_a_pct": 43.83,
+    "f1_b_pct": 33.61,
+    "delta_f1_pct": 10.22,
     "paired_95_ci_pct": [
-      15.15,
-      18.81
+      8.43,
+      11.98
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (10-shot)",
     "model_b": "Llama 3.3 70B (0-shot)",
-    "f1_a_pct": 70.27,
-    "f1_b_pct": 67.53,
-    "delta_f1_pct": 2.74,
+    "f1_a_pct": 68.78,
+    "f1_b_pct": 65.87,
+    "delta_f1_pct": 2.91,
     "paired_95_ci_pct": [
-      0.79,
-      4.52
+      1.0,
+      4.68
     ],
-    "p_value_one_sided": 0.0039,
-    "p_value_two_sided": 0.0078,
+    "p_value_one_sided": 0.0004,
+    "p_value_two_sided": 0.0029,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.014499,
+    "significant_holm_05": true
   },
   {
     "model_a": "Qwen 2.5 72B (10-shot)",
     "model_b": "Qwen 2.5 72B (0-shot)",
-    "f1_a_pct": 63.1,
-    "f1_b_pct": 57.38,
-    "delta_f1_pct": 5.72,
+    "f1_a_pct": 62.24,
+    "f1_b_pct": 56.35,
+    "delta_f1_pct": 5.89,
     "paired_95_ci_pct": [
-      3.67,
-      7.58
+      3.84,
+      7.74
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "GPT-4o-mini (10-shot)",
     "model_b": "GPT-4o-mini (0-shot)",
-    "f1_a_pct": 65.12,
-    "f1_b_pct": 53.85,
-    "delta_f1_pct": 11.28,
+    "f1_a_pct": 64.54,
+    "f1_b_pct": 53.38,
+    "delta_f1_pct": 11.16,
     "paired_95_ci_pct": [
-      8.95,
-      13.56
+      8.84,
+      13.43
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.1 8B (10-shot)",
     "model_b": "Llama 3.1 8B (0-shot)",
-    "f1_a_pct": 45.72,
-    "f1_b_pct": 35.98,
-    "delta_f1_pct": 9.73,
+    "f1_a_pct": 29.89,
+    "f1_b_pct": 33.61,
+    "delta_f1_pct": -3.72,
     "paired_95_ci_pct": [
-      7.32,
-      12.15
+      -5.71,
+      -1.7
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0004,
+    "p_value_two_sided": 0.0006,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0036,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (10-shot)",
     "model_b": "Llama 3.3 70B (5-shot)",
-    "f1_a_pct": 70.27,
-    "f1_b_pct": 70.78,
-    "delta_f1_pct": -0.51,
+    "f1_a_pct": 68.78,
+    "f1_b_pct": 69.01,
+    "delta_f1_pct": -0.23,
     "paired_95_ci_pct": [
-      -2.23,
-      1.01
+      -1.92,
+      1.28
     ],
-    "p_value_one_sided": 0.2816,
-    "p_value_two_sided": 0.5632,
+    "p_value_one_sided": 0.408059,
+    "p_value_two_sided": 0.777022,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 1.0,
+    "significant_holm_05": false
   },
   {
     "model_a": "Qwen 2.5 72B (10-shot)",
     "model_b": "Qwen 2.5 72B (5-shot)",
-    "f1_a_pct": 63.1,
-    "f1_b_pct": 63.26,
-    "delta_f1_pct": -0.16,
+    "f1_a_pct": 62.24,
+    "f1_b_pct": 62.27,
+    "delta_f1_pct": -0.03,
     "paired_95_ci_pct": [
-      -2.09,
-      1.51
+      -1.96,
+      1.63
     ],
-    "p_value_one_sided": 0.45,
-    "p_value_two_sided": 0.9,
+    "p_value_one_sided": 0.507449,
+    "p_value_two_sided": 0.972303,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 1.0,
+    "significant_holm_05": false
   },
   {
     "model_a": "GPT-4o-mini (10-shot)",
     "model_b": "GPT-4o-mini (5-shot)",
-    "f1_a_pct": 65.12,
-    "f1_b_pct": 58.58,
-    "delta_f1_pct": 6.54,
+    "f1_a_pct": 64.54,
+    "f1_b_pct": 58.15,
+    "delta_f1_pct": 6.39,
     "paired_95_ci_pct": [
-      4.63,
-      8.33
+      4.49,
+      8.17
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.1 8B (10-shot)",
     "model_b": "Llama 3.1 8B (5-shot)",
-    "f1_a_pct": 45.72,
-    "f1_b_pct": 52.97,
-    "delta_f1_pct": -7.25,
+    "f1_a_pct": 29.89,
+    "f1_b_pct": 43.83,
+    "delta_f1_pct": -13.94,
     "paired_95_ci_pct": [
-      -9.55,
-      -4.98
+      -16.03,
+      -11.88
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (5-shot)",
     "model_b": "Qwen 2.5 72B (5-shot)",
-    "f1_a_pct": 70.78,
-    "f1_b_pct": 63.26,
-    "delta_f1_pct": 7.53,
+    "f1_a_pct": 69.01,
+    "f1_b_pct": 62.27,
+    "delta_f1_pct": 6.74,
     "paired_95_ci_pct": [
-      5.95,
-      9.06
+      5.17,
+      8.27
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (5-shot)",
     "model_b": "GPT-4o-mini (5-shot)",
-    "f1_a_pct": 70.78,
-    "f1_b_pct": 58.58,
-    "delta_f1_pct": 12.2,
+    "f1_a_pct": 69.01,
+    "f1_b_pct": 58.15,
+    "delta_f1_pct": 10.86,
     "paired_95_ci_pct": [
-      10.11,
-      14.36
+      8.77,
+      13.01
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Qwen 2.5 72B (5-shot)",
     "model_b": "GPT-4o-mini (5-shot)",
-    "f1_a_pct": 63.26,
-    "f1_b_pct": 58.58,
-    "delta_f1_pct": 4.67,
+    "f1_a_pct": 62.27,
+    "f1_b_pct": 58.15,
+    "delta_f1_pct": 4.12,
     "paired_95_ci_pct": [
-      2.54,
-      6.93
+      1.99,
+      6.39
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0003,
+    "p_value_two_sided": 0.0003,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (5-shot)",
     "model_b": "Llama 3.1 8B (5-shot)",
-    "f1_a_pct": 70.78,
-    "f1_b_pct": 52.97,
-    "delta_f1_pct": 17.81,
+    "f1_a_pct": 69.01,
+    "f1_b_pct": 43.83,
+    "delta_f1_pct": 25.18,
     "paired_95_ci_pct": [
-      15.76,
-      19.95
+      23.18,
+      27.25
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (10-shot)",
     "model_b": "GPT-4o-mini (10-shot)",
-    "f1_a_pct": 70.27,
-    "f1_b_pct": 65.12,
-    "delta_f1_pct": 5.15,
+    "f1_a_pct": 68.78,
+    "f1_b_pct": 64.54,
+    "delta_f1_pct": 4.23,
     "paired_95_ci_pct": [
-      3.43,
-      6.91
+      2.51,
+      5.98
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "Llama 3.3 70B (10-shot)",
     "model_b": "Qwen 2.5 72B (10-shot)",
-    "f1_a_pct": 70.27,
-    "f1_b_pct": 63.1,
-    "delta_f1_pct": 7.17,
+    "f1_a_pct": 68.78,
+    "f1_b_pct": 62.24,
+    "delta_f1_pct": 6.54,
     "paired_95_ci_pct": [
-      5.6,
-      8.74
+      4.95,
+      8.11
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0001,
+    "p_value_two_sided": 0.0001,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   },
   {
     "model_a": "GPT-4o-mini (10-shot)",
     "model_b": "Qwen 2.5 72B (10-shot)",
-    "f1_a_pct": 65.12,
-    "f1_b_pct": 63.1,
-    "delta_f1_pct": 2.03,
+    "f1_a_pct": 64.54,
+    "f1_b_pct": 62.24,
+    "delta_f1_pct": 2.31,
     "paired_95_ci_pct": [
-      0.12,
-      3.94
+      0.41,
+      4.21
     ],
-    "p_value_one_sided": 0.0193,
-    "p_value_two_sided": 0.0386,
+    "p_value_one_sided": 0.009499,
+    "p_value_two_sided": 0.018498,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.073993,
+    "significant_holm_05": false
   },
   {
     "model_a": "GPT-4o-mini (10-shot)",
     "model_b": "Qwen 2.5 72B (5-shot)",
-    "f1_a_pct": 65.12,
-    "f1_b_pct": 63.26,
-    "delta_f1_pct": 1.87,
+    "f1_a_pct": 64.54,
+    "f1_b_pct": 62.27,
+    "delta_f1_pct": 2.28,
     "paired_95_ci_pct": [
-      -0.62,
-      4.14
+      -0.22,
+      4.56
     ],
-    "p_value_one_sided": 0.0682,
-    "p_value_two_sided": 0.1364,
+    "p_value_one_sided": 0.025697,
+    "p_value_two_sided": 0.062294,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.186881,
+    "significant_holm_05": false
   },
   {
     "model_a": "Llama 3.3 70B (5-shot)",
     "model_b": "GPT-4o-mini (10-shot)",
-    "f1_a_pct": 70.78,
-    "f1_b_pct": 65.12,
-    "delta_f1_pct": 5.66,
+    "f1_a_pct": 69.01,
+    "f1_b_pct": 64.54,
+    "delta_f1_pct": 4.47,
     "paired_95_ci_pct": [
-      3.6,
-      7.86
+      2.43,
+      6.64
     ],
-    "p_value_one_sided": 0.0,
-    "p_value_two_sided": 0.0,
+    "p_value_one_sided": 0.0002,
+    "p_value_two_sided": 0.0002,
     "n_iterations": 10000,
     "n_sentences": 2078,
-    "seed": 42
+    "seed": 42,
+    "p_value_holm": 0.0021,
+    "significant_holm_05": true
   }
 ]
